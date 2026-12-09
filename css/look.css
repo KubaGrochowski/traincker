@@ -320,3 +320,23 @@ body:not(.locked) .toast { bottom: calc(96px + var(--safe-b)); }
 .sh-from { display: flex; align-items: center; gap: 10px; margin: -6px 0 16px; color: var(--ink-2, rgba(255,255,255,.6)); font-size: 14px; }
 .sh-from .ubadge { margin: 0; }
 .sh-from b { color: var(--ink, #F2EDE4); font-weight: 500; }
+
+/* cel ćwiczenia: pasek postępu pod nazwą (trening i karta ćwiczenia) */
+.goalbar { display: block; width: 100%; text-align: left; margin: 4px 0 10px; padding: 10px 12px 9px; border-radius: 12px; background: rgba(212, 180, 131, .06); border: 1px solid rgba(212, 180, 131, .16); color: var(--ink); font: inherit; transition: background .3s, border-color .3s; }
+.goalbar:active { transform: scale(.985); }
+.gb-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+.gb-top b { font-weight: 500; }
+.gb-top b i { font-style: normal; font-family: var(--f-mono); color: var(--accent); margin-right: 6px; }
+.gb-top em { font-style: normal; font-family: var(--f-mono); font-size: 12px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.gb-bar { display: block; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .07); margin: 7px 0 6px; overflow: hidden; }
+.gb-bar > i { display: block; height: 100%; width: var(--p); border-radius: inherit; background: linear-gradient(90deg, #8E7550, var(--accent)); transition: width .7s cubic-bezier(.2, .8, .2, 1), background .3s; }
+.goalbar small { display: block; color: var(--ink-2); font-size: 12.5px; line-height: 1.35; }
+.goalbar small b { color: var(--ink); font-weight: 500; }
+.goalbar.done { background: rgba(127, 186, 122, .08); border-color: rgba(127, 186, 122, .38); }
+.goalbar.done .gb-bar > i { background: #7FBA7A; }
+.goalbar.done em, .goalbar.done small { color: #9CCB97; }
+.exc .goalbar { margin: 6px 0 10px; }
+.dt-body > .goalbar { margin: 0 0 14px; padding: 12px 14px; }
+.goaladd { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; margin: 0 0 14px; border-radius: 999px; border: 1px dashed rgba(212, 180, 131, .4); background: transparent; color: var(--accent); font: 500 14px var(--f-body); }
+.goaladd:active { transform: scale(.96); }
+#eg-info b { color: var(--ink); font-weight: 500; }

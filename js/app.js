@@ -5,7 +5,7 @@
   'use strict';
   if (document.documentElement.classList.contains('pcframe')) return; // komputer: aplikacja działa w ramce telefonu (iframe)
 
-  const STORAGE_KEY = 'ggym.v1', REST_KEY = 'ggym.rest', APP_VERSION = 49;
+  const STORAGE_KEY = 'ggym.v1', REST_KEY = 'ggym.rest', APP_VERSION = 50;
   const DAYS_FULL = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
   const DAYS = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd'];
   const MONTHS = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
@@ -205,6 +205,92 @@
       Object.entries(top).forEach(([t, x]) => { x.s.pr = 1; prs.push({ eid: e.eid, t, v: x.v, set: { kg: x.s.kg, r: x.s.r, s: x.s.s } }); });
     });
     return prs;
+  }
+  /* ----- cele ćwiczeń: ciężar × powtórzenia (liczone przez szac. 1RM), powtórzenia albo czas ----- */
+  const goalOf = eid => state.settings.goals?.[eid] || null;
+  const rf = r => r <= 1 ? 1 : 1 + Math.min(r, 15) / 30; // mnożnik 1RM dla liczby powtórzeń (jak w e1rm)
+  const goalVal = (g, k) => k === 'wr' ? (g.kg || 0) * rf(g.r || 1) : k === 'time' ? g.s || 0 : g.r || 0;
+  const setVal = (s, k) => k === 'wr' ? e1rm(s.kg, s.r) : k === 'time' ? s.s || 0 : s.r || 0;
+  const goalText = (g, k) => k === 'wr' ? `${fmtW(g.kg)} ${U()} × ${g.r}` : k === 'time' ? fmtSec(g.s) : `${g.r} powt.`;
+  const histBest = (eid, k) => { const b = bests(eid, state.active?.edit); return k === 'wr' ? b.e1rm : k === 'time' ? b.s : b.r; };
+  // najlepszy wynik: historia + serie wpisane w trwającym treningu
+  function goalBest(eid, k) {
+    let v = histBest(eid, k);
+    (state.active?.ex || []).forEach(e => { if (e.eid === eid) work(e.sets).forEach(s => { if (valid(s, k)) v = Math.max(v, setVal(s, k)); }); });
+    return v;
+  }
+  // ile powtórzeń z danym ciężarem daje cel (null, jeśli to więcej niż 15)
+  const repsFor = (tv, kg) => { if (!kg) return null; if (kg >= tv) return 1; const r = Math.max(2, Math.ceil((tv / kg - 1) * 30 - 1e-9)); return r <= 15 ? r : null; };
+  function goalHtml(eid, k, e, attr, lab = '') {
+    const g = goalOf(eid); if (!g || k === 'cardio') return '';
+    const tv = goalVal(g, k), bv = goalBest(eid, k), done = tv > 0 && bv >= tv - .01, p = tv ? Math.min(1, bv / tv) : 0;
+    let msg, hint = '';
+    if (done) msg = '✓ Cel osiągnięty · dotknij, żeby ustawić następny';
+    else if (k === 'wr') {
+      const need = Math.ceil(Math.max(.5, g.kg - bv / rf(g.r)) * uf() * 2) / 2;
+      msg = `brakuje ${nf(need, 1)} ${U()} przy ${g.r} powt.`;
+      if (e) { // podpowiedź: najcięższa z serii, które jeszcze zostały — ile powtórzeń nią daje cel
+        const kg = Math.max(0, ...e.sets.map((x, si) => x.t !== 'w' && !valid(x, k) ? +(x.kg ?? target(e, si)?.kg) || 0 : 0)), r = repsFor(tv, kg);
+        if (r && r <= 12) hint = `<b>${fmtW(kg)} ${U()} × ${r}</b> = cel`;
+      }
+    } else if (k === 'time') msg = `brakuje ${fmtSec(tv - bv)}`;
+    else msg = `brakuje ${Math.ceil(tv - bv)} powt.`;
+    return `<button class="goalbar${done ? ' done' : ''}" ${attr} style="--p:${(p * 100).toFixed(1)}%"><span class="gb-top"><b>${lab ? `<i>${lab}</i>` : ''}Cel ${goalText(g, k)}</b><em>${Math.floor(p * 100)}%</em></span><i class="gb-bar"><i></i></i><small>${msg}${hint ? ` · ${hint}` : ''}</small></button>`;
+  }
+  const goalLine = (e, xi, lab) => goalHtml(e.eid, exOf(e).kind, e, `data-goalx="${xi}"`, lab);
+  // odśwież pasek celu w miejscu (płynne przesunięcie paska)
+  function refreshGoal(xi) {
+    const el = wkLayer.querySelector(`[data-goalx="${xi}"]`), e = state.active?.ex[xi]; if (!el || !e) return;
+    const t = document.createElement('div'); t.innerHTML = goalLine(e, xi, el.querySelector('.gb-top i')?.textContent || ''); const n = t.firstElementChild; if (!n) return;
+    el.className = n.className; el.style.setProperty('--p', n.style.getPropertyValue('--p'));
+    el.querySelector('.gb-top').innerHTML = n.querySelector('.gb-top').innerHTML; el.querySelector('small').innerHTML = n.querySelector('small').innerHTML;
+  }
+  // cel osiągnięty w tym treningu (a wcześniej jeszcze nie) → gratulacje raz na trening
+  const goalHits = new Set();
+  function goalHit(e) {
+    const k = exOf(e).kind, g = goalOf(e.eid), a = state.active; if (!g || k === 'cardio' || !a) return false;
+    const id = a.id + ':' + e.eid, tv = goalVal(g, k); if (goalHits.has(id) || histBest(e.eid, k) >= tv - .01 || goalBest(e.eid, k) < tv - .01) return false;
+    goalHits.add(id); g.done = Date.now(); save();
+    navigator.vibrate?.([30, 60, 30, 60, 90]);
+    toast(`Cel osiągnięty: ${exOf(e).name} · ${goalText(g, k)}`);
+    return true;
+  }
+  function bestSet(eid, k) {
+    let b = null, v = 0; const see = s => { if (!valid(s, k)) return; const x = setVal(s, k); if (x > v) { v = x; b = s; } };
+    sessionsOf(eid, state.active?.edit).forEach(({ sets }) => work(sets).forEach(see));
+    (state.active?.ex || []).forEach(e => { if (e.eid === eid) work(e.sets).forEach(see); });
+    return b;
+  }
+  // ustawianie celu ćwiczenia
+  function openExGoal(eid) {
+    const x = exAny(eid), k = x.kind; if (k === 'cardio') return;
+    const g = goalOf(eid), done = g && goalBest(eid, k) >= goalVal(g, k) - .01, b = bests(eid, state.active?.edit), bs = bestSet(eid, k);
+    const lb = U() === 'lb', stW = lb ? 5 : 2.5, rnd = v => Math.round(v / stW) * stW;
+    let v1, v2; // wr: ciężar (w jednostce wyświetlanej) i powtórzenia; bw: powtórzenia; time: sekundy
+    if (k === 'wr') { v2 = g?.r || 5; v1 = g ? rnd(g.kg * uf()) + (done ? stW : 0) : b.e1rm ? rnd(b.e1rm / rf(v2) * uf()) + stW : (lb ? 95 : 40); }
+    else if (k === 'time') v1 = g ? g.s + (done ? 10 : 0) : b.s ? b.s + 15 : 60;
+    else v1 = g ? g.r + (done ? 1 : 0) : b.r ? b.r + 2 : 10;
+    const stepper = (id, val, lab) => `<div class="field"><span class="lab">${lab}</span><div class="goal-k"><button data-egs="${id}" data-d="-1" aria-label="Mniej">−</button><input id="${id}" type="text" inputmode="decimal" value="${String(val).replace('.', ',')}" aria-label="${lab}"><button data-egs="${id}" data-d="1" aria-label="Więcej">+</button></div></div>`;
+    const fields = k === 'wr' ? stepper('eg-1', v1, `Ciężar (${U()})`) + stepper('eg-2', v2, 'Powtórzenia') : k === 'time' ? stepper('eg-1', v1, 'Czas (sekundy)') : stepper('eg-1', v1, 'Powtórzenia');
+    overlay.innerHTML = sheet(g ? 'Cel' : 'Ustaw cel', esc(x.name), `${fields}<p class="hint" id="eg-info"></p><button class="primary acc" id="eg-save">Zapisz cel</button>${g ? '<div class="ilist"><button class="irow out" id="eg-del"><span class="ir-t"><b>Usuń cel</b></span></button></div>' : ''}`, 'Cel ćwiczenia');
+    const read = () => { const a = num($('eg-1').value) || 0, c = k === 'wr' ? Math.round(num($('eg-2').value) || 0) : 0; return k === 'wr' ? { kg: a / uf(), r: c } : k === 'time' ? { s: Math.round(a) } : { r: Math.round(a) }; };
+    const info = () => {
+      const ng = read(), tv = goalVal(ng, k), cur = goalBest(eid, k);
+      $('eg-info').innerHTML = bs || cur ? `Najlepiej do tej pory: <b>${bs ? fmtSet(bs, k, true) : '—'}</b>${tv ? ` · to ${Math.min(100, Math.floor(cur / tv * 100))}% celu` : ''}` : 'Jeszcze nie robiłeś tego ćwiczenia.';
+    };
+    overlay.querySelectorAll('[data-egs]').forEach(bt => bt.addEventListener('click', () => {
+      const inp = $(bt.dataset.egs), st = bt.dataset.egs === 'eg-2' || k === 'bw' ? 1 : k === 'time' ? 5 : stW;
+      const v = Math.max(st === 1 ? 1 : st, (num(inp.value) || 0) + st * +bt.dataset.d); inp.value = String(+v.toFixed(2)).replace('.', ','); info();
+    }));
+    overlay.querySelectorAll('.goal-k input').forEach(i => i.addEventListener('input', info));
+    info();
+    $('eg-save').addEventListener('click', () => {
+      const ng = read();
+      if (k === 'wr' ? !(ng.kg > 0 && ng.r >= 1 && ng.r <= 30) : !(goalVal(ng, k) > 0)) { toast('Wpisz poprawny cel'); return; }
+      state.settings.goals = { ...(state.settings.goals || {}), [eid]: { ...ng, set: Date.now() } };
+      save(); close(); render(); toast(`Cel: ${x.name} · ${goalText(ng, k)}`);
+    });
+    $('eg-del')?.addEventListener('click', () => { const gs = { ...(state.settings.goals || {}) }; delete gs[eid]; state.settings.goals = gs; save(); close(); render(); toast('Usunięto cel'); });
   }
   const prLabel = p => p.t === 'e1rm' ? `~${fmtRM(p.v)} ${U()}` : p.t === 'kg' ? `${fmtW(p.v)} ${U()}` : p.t === 'r' ? `${p.v} powt.` : fmtSec(p.v);
   const weekWorkouts = (off = 0) => { const a = addDays(weekStart(new Date()), off * 7).getTime(), b = addDays(new Date(a), 7).getTime(); return finished().filter(w => w.start >= a && w.start < b); };
@@ -556,13 +642,13 @@
     const foot = () => `<div class="cfoot"><button class="adds" data-addset="${idx0}">${PLUSC}<span>Dodaj serię</span></button></div>`;
     if (group.length === 1) {
       const e = group[0], x = exOf(e);
-      return `<article class="exc" data-x="${idx0}" style="--i:${idx0}"><header><button class="exn" data-exinfo="${e.eid}"><b>${esc(x.name)}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}</button><button class="sm acc" data-exmenu="${idx0}" aria-label="Opcje ćwiczenia">${DOTS}</button></header><div class="sets">${e.sets.map((s, si) => setRow(e, idx0, si, setLabel(e.sets, si))).join('')}</div>${foot(e)}</article>`;
+      return `<article class="exc" data-x="${idx0}" style="--i:${idx0}"><header><button class="exn" data-exinfo="${e.eid}"><b>${esc(x.name)}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}</button><button class="sm acc" data-exmenu="${idx0}" aria-label="Opcje ćwiczenia">${DOTS}</button></header>${goalLine(e, idx0)}<div class="sets">${e.sets.map((s, si) => setRow(e, idx0, si, setLabel(e.sets, si))).join('')}</div>${foot(e)}</article>`;
     }
     // superseria: A, B, C… i serie na przemian A1, B1, A2, B2
     const L = 'ABCDEFGH', rounds = Math.max(...group.map(e => e.sets.length));
     let rows = '';
     for (let r = 0; r < rounds; r++) group.forEach((e, gi) => { if (e.sets[r]) rows += setRow(e, idx0 + gi, r, e.sets[r].t === 'w' ? 'R' : L[gi] + work(e.sets.slice(0, r + 1)).length); });
-    return `<article class="exc ss" data-x="${idx0}" style="--i:${idx0}"><header class="ssh">${group.map((e, gi) => `<div class="ssn"><i>${L[gi]}</i><button class="exn" data-exinfo="${e.eid}"><b>${esc(exOf(e).name)}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}</button><button class="sm acc" data-exmenu="${idx0 + gi}" aria-label="Opcje ćwiczenia">${DOTS}</button></div>`).join('')}</header><div class="sets">${rows}</div>${foot(group[0])}</article>`;
+    return `<article class="exc ss" data-x="${idx0}" style="--i:${idx0}"><header class="ssh">${group.map((e, gi) => `<div class="ssn"><i>${L[gi]}</i><button class="exn" data-exinfo="${e.eid}"><b>${esc(exOf(e).name)}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}</button><button class="sm acc" data-exmenu="${idx0 + gi}" aria-label="Opcje ćwiczenia">${DOTS}</button></div>`).join('')}</header>${group.map((e, gi) => goalLine(e, idx0 + gi, L[gi])).join('')}<div class="sets">${rows}</div>${foot(group[0])}</article>`;
   }
   const groupsOf = list => { const out = []; let i = 0; while (i < list.length) { const g = [list[i]]; if (list[i].sup) while (list[i + g.length]?.sup === list[i].sup) g.push(list[i + g.length]); out.push([i, g]); i += g.length; } return out; };
   function renderWorkout() {
@@ -585,6 +671,7 @@
     row.querySelector('.prs').hidden = !pr;
     const st = $('w-stats'); if (st) st.innerHTML = statChips(wStats(a, true));
     if (ok && !was) logged(e, +row.dataset.x, row, pr);
+    refreshGoal(+row.dataset.x);
   }
   // seria wpisana: rekord, przerwa (w superserii dopiero po ostatnim ćwiczeniu z grupy)
   function logged(e, xi, row, pr) {
@@ -592,6 +679,7 @@
     navigator.vibrate?.(12);
     if (!calm()) { row.querySelector('.sn').animate({ transform: ['scale(.7)', 'scale(1.15)', 'scale(1)'] }, { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' }); const r = row.querySelector('.sn').getBoundingClientRect(); ripple(r.left + r.width / 2, r.top + r.height / 2, .9); }
     if (pr) toast(`Nowy rekord (${PR_NAME[pr]}): ${exOf(e).name} · ${fmtSet(e.sets[+row.dataset.s], k, true)}`);
+    if (goalHit(e) && !calm()) { const gb = wkLayer.querySelector(`[data-goalx="${xi}"]`); gb?.animate({ transform: ['scale(1)', 'scale(1.03)', 'scale(1)'] }, { duration: 500, easing: 'cubic-bezier(.2,.8,.2,1)' }); }
     const next = a.ex[xi + 1], inSup = e.sup && next && next.sup === e.sup;
   }
   // nowe ćwiczenie w treningu: serie z ostatniego razu jako szare podpowiedzi (jak w RepCount)
@@ -647,6 +735,7 @@
       ${x.kind !== 'cardio' ? `<div class="field"><span class="lab">Przerwa po serii</span><div class="chips rchips">${rests.map(r => `<button class="${restOf(e) === r ? 'on' : ''}" data-rest-sec="${r}">${r ? fmtSec(r) : 'brak'}</button>`).join('')}</div></div>` : ''}
       <div class="ilist">
         <button class="irow" data-m="note"><span class="ir-t"><b>Notatka</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span>${CHEV}</button>
+        ${x.kind !== 'cardio' ? `<button class="irow" data-m="goal"><span class="ir-t"><b>Cel</b><small>${goalOf(e.eid) ? 'Cel ' + goalText(goalOf(e.eid), x.kind) : 'ustaw, do czego dążysz'}</small></span>${CHEV}</button>` : ''}
         <button class="irow" data-m="info"><span class="ir-t"><b>Historia, wykres i rekordy</b></span>${CHEV}</button>
         ${next ? `<button class="irow" data-m="sup"><span class="ir-t"><b>${e.sup && next.sup === e.sup ? 'Rozłącz z następnym' : 'Superseria z następnym'}</b><small>${esc(exOf(next).name)}</small></span></button>` : ''}
         ${e.sup && !(next && next.sup === e.sup) ? '<button class="irow" data-m="unsup"><span class="ir-t"><b>Wyjmij z superserii</b></span></button>' : ''}
@@ -659,6 +748,7 @@
     overlay.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => {
       const m = b.dataset.m;
       if (m === 'note') { exNote(xi); return; }
+      if (m === 'goal') { openExGoal(e.eid); return; }
       if (m === 'info') { close(); pushDetail({ type: 'ex', eid: e.eid, tab: 'hist' }); return; }
       if (m === 'swap') { openPicker('swap', ids => { a.ex[xi] = { ...newEntry(ids[0]), sup: e.sup, rest: e.rest }; save(); close(); render(); }); return; }
       if (m === 'sup') { if (e.sup && next.sup === e.sup) { next.sup = null; tidySup(); } else { const id = e.sup || next.sup || uid('s'); e.sup = id; next.sup = id; } }
@@ -1135,7 +1225,7 @@
         <div class="smode s3 rng"><button data-xr="3m" class="${d.range === '3m' ? 'on' : ''}">3 mies.</button><button data-xr="1y" class="${d.range === '1y' ? 'on' : ''}">Rok</button><button data-xr="all" class="${!d.range || d.range === 'all' ? 'on' : ''}">Wszystko</button></div>
         ${recs.length > 1 ? `<div class="grp"><h3>Historia rekordów</h3><em>${esc(mm[1])}</em></div><div class="ilist">${recs.slice().reverse().slice(0, 30).map(r => `<button class="irow" data-w="${r.wid}"><span class="ir-t"><b>${dateLabel(r.x)}</b></span><span class="ir-v">${fmtMv(mm, r.y)}${mUnit(mm)}</span>${CHEV}</button>`).join('')}</div>` : ''}`;
     } else body = recordsHtml(d, ss, k);
-    return `${dtBar(esc(x.name), x.custom ? `<button class="tb-i" data-xedit="${x.id}" aria-label="Edytuj ćwiczenie">${DOTSC}</button>` : '')}<div class="dt-body"><div class="eyebrow">${esc([x.equipment ? EQUIP_PL[x.equipment] : '', CAT_PL[x.category] || '', kindName(x.kind)].filter(Boolean).join(' · '))}</div><h1 class="big">${esc(x.name)}</h1>${musCard(x)}${tabs}${body}</div>`;
+    return `${dtBar(esc(x.name), x.custom ? `<button class="tb-i" data-xedit="${x.id}" aria-label="Edytuj ćwiczenie">${DOTSC}</button>` : '')}<div class="dt-body"><div class="eyebrow">${esc([x.equipment ? EQUIP_PL[x.equipment] : '', CAT_PL[x.category] || '', kindName(x.kind)].filter(Boolean).join(' · '))}</div><h1 class="big">${esc(x.name)}</h1>${musCard(x)}${k === 'cardio' ? '' : goalHtml(x.id, k, null, `data-xgoal="${esc(x.id)}"`) || `<button class="goaladd" data-xgoal="${esc(x.id)}">${PLUS}<span>Ustaw cel</span></button>`}${tabs}${body}</div>`;
   }
   // karta z mapą mięśni: główne (żółte) i pomocnicze (jaśniejsze)
   function musCard(x) {
@@ -1649,6 +1739,8 @@
       overlay.querySelectorAll('[data-tv]').forEach(z => z.addEventListener('click', () => { r.target = z.dataset.tv; save(); close(); render(); }));
       return;
     }
+    if ((b = T('[data-goalx]'))) { const e = state.active?.ex[+b.dataset.goalx]; if (e) openExGoal(e.eid); return; }
+    if ((b = T('[data-xgoal]'))) { openExGoal(b.dataset.xgoal); return; }
     if ((b = T('[data-xdrop]'))) { const d = stack[stack.length - 1]; dropdown(b, [['hist', 'Historia'], ['chart', 'Wykres'], ['rec', 'Rekordy'], ['info', 'Opis']], d.tab, id => { d.tab = id; d.sel = null; render(); }); return; }
     if ((b = T('[data-xt2]'))) { const d = stack[stack.length - 1]; d.tab = b.dataset.xt2; d.sel = null; render(); return; }
     if ((b = T('[data-xm]'))) { const d = stack[stack.length - 1]; d.m = b.dataset.xm; d.sel = null; render(); return; }
@@ -1702,6 +1794,7 @@
     save();
     const st = $('w-stats'); if (st) st.innerHTML = statChips(wStats(a, true));
     row.classList.toggle('ok', valid(s, exOf(en).kind));
+    refreshGoal(+row.dataset.x);
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (overlay.innerHTML) { close(); return; } if (stack.length) { popDetail(); return; } if (wOpen && !state.active?.edit) { wOpen = false; render(); } return; }
