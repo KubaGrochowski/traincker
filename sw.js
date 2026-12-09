@@ -1,16 +1,16 @@
 /* Traincker — service worker: aplikacja działa offline (także w piwnicy na siłowni). Dane treningów nie są tu przechowywane (zostają w localStorage). */
-const VERSION = 'v50';
+const VERSION = 'v51';
 const CACHE = `ggym-${VERSION}`;
 const SHELL = [
   './',
   'index.html',
-  'css/styles.css?v=50',
-  'css/look.css?v=50',
-  'js/cloud.js?v=50',
-  'js/exercises.js?v=50',
-  'js/exercises-pl.js?v=50',
-  'js/body2d.js?v=50',
-  'js/app.js?v=50',
+  'css/styles.css?v=51',
+  'css/look.css?v=51',
+  'js/cloud.js?v=51',
+  'js/exercises.js?v=51',
+  'js/exercises-pl.js?v=51',
+  'js/body2d.js?v=51',
+  'js/app.js?v=51',
   'manifest.webmanifest',
   'icons/favicon.png',
   'icons/icon-192.png',

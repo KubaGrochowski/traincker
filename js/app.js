@@ -5,7 +5,7 @@
   'use strict';
   if (document.documentElement.classList.contains('pcframe')) return; // komputer: aplikacja działa w ramce telefonu (iframe)
 
-  const STORAGE_KEY = 'ggym.v1', REST_KEY = 'ggym.rest', APP_VERSION = 50;
+  const STORAGE_KEY = 'ggym.v1', REST_KEY = 'ggym.rest', APP_VERSION = 51;
   const DAYS_FULL = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
   const DAYS = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd'];
   const MONTHS = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
@@ -237,10 +237,11 @@
     else msg = `brakuje ${Math.ceil(tv - bv)} powt.`;
     return `<button class="goalbar${done ? ' done' : ''}" ${attr} style="--p:${(p * 100).toFixed(1)}%"><span class="gb-top"><b>${lab ? `<i>${lab}</i>` : ''}Cel ${goalText(g, k)}</b><em>${Math.floor(p * 100)}%</em></span><i class="gb-bar"><i></i></i><small>${msg}${hint ? ` · ${hint}` : ''}</small></button>`;
   }
-  const goalLine = (e, xi, lab) => goalHtml(e.eid, exOf(e).kind, e, `data-goalx="${xi}"`, lab);
+  // w treningu: pasek celu, a bez celu — mały przycisk do jego ustawienia
+  const goalLine = (e, xi, lab) => exOf(e).kind === 'cardio' ? '' : goalHtml(e.eid, exOf(e).kind, e, `data-goalx="${xi}"`, lab) || `<button class="goalset" data-goalx="${xi}">${PLUS}<span>${lab ? `${lab} · ` : ''}Ustaw cel</span></button>`;
   // odśwież pasek celu w miejscu (płynne przesunięcie paska)
   function refreshGoal(xi) {
-    const el = wkLayer.querySelector(`[data-goalx="${xi}"]`), e = state.active?.ex[xi]; if (!el || !e) return;
+    const el = wkLayer.querySelector(`.goalbar[data-goalx="${xi}"]`), e = state.active?.ex[xi]; if (!el || !e) return;
     const t = document.createElement('div'); t.innerHTML = goalLine(e, xi, el.querySelector('.gb-top i')?.textContent || ''); const n = t.firstElementChild; if (!n) return;
     el.className = n.className; el.style.setProperty('--p', n.style.getPropertyValue('--p'));
     el.querySelector('.gb-top').innerHTML = n.querySelector('.gb-top').innerHTML; el.querySelector('small').innerHTML = n.querySelector('small').innerHTML;
