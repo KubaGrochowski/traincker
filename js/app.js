@@ -5,7 +5,7 @@
   'use strict';
   if (document.documentElement.classList.contains('pcframe')) return; // komputer: aplikacja działa w ramce telefonu (iframe)
 
-  const STORAGE_KEY = 'ggym.v1', REST_KEY = 'ggym.rest', APP_VERSION = 51;
+  const STORAGE_KEY = 'ggym.v1', REST_KEY = 'ggym.rest', APP_VERSION = 52;
   const DAYS_FULL = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
   const DAYS = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd'];
   const MONTHS = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
@@ -219,23 +219,12 @@
     (state.active?.ex || []).forEach(e => { if (e.eid === eid) work(e.sets).forEach(s => { if (valid(s, k)) v = Math.max(v, setVal(s, k)); }); });
     return v;
   }
-  // ile powtórzeń z danym ciężarem daje cel (null, jeśli to więcej niż 15)
-  const repsFor = (tv, kg) => { if (!kg) return null; if (kg >= tv) return 1; const r = Math.max(2, Math.ceil((tv / kg - 1) * 30 - 1e-9)); return r <= 15 ? r : null; };
+  // postęp liczony od wyniku z chwili ustawienia celu (0%) do celu (100%)
   function goalHtml(eid, k, e, attr, lab = '') {
     const g = goalOf(eid); if (!g || k === 'cardio') return '';
-    const tv = goalVal(g, k), bv = goalBest(eid, k), done = tv > 0 && bv >= tv - .01, p = tv ? Math.min(1, bv / tv) : 0;
-    let msg, hint = '';
-    if (done) msg = '✓ Cel osiągnięty · dotknij, żeby ustawić następny';
-    else if (k === 'wr') {
-      const need = Math.ceil(Math.max(.5, g.kg - bv / rf(g.r)) * uf() * 2) / 2;
-      msg = `brakuje ${nf(need, 1)} ${U()} przy ${g.r} powt.`;
-      if (e) { // podpowiedź: najcięższa z serii, które jeszcze zostały — ile powtórzeń nią daje cel
-        const kg = Math.max(0, ...e.sets.map((x, si) => x.t !== 'w' && !valid(x, k) ? +(x.kg ?? target(e, si)?.kg) || 0 : 0)), r = repsFor(tv, kg);
-        if (r && r <= 12) hint = `<b>${fmtW(kg)} ${U()} × ${r}</b> = cel`;
-      }
-    } else if (k === 'time') msg = `brakuje ${fmtSec(tv - bv)}`;
-    else msg = `brakuje ${Math.ceil(tv - bv)} powt.`;
-    return `<button class="goalbar${done ? ' done' : ''}" ${attr} style="--p:${(p * 100).toFixed(1)}%"><span class="gb-top"><b>${lab ? `<i>${lab}</i>` : ''}Cel ${goalText(g, k)}</b><em>${Math.floor(p * 100)}%</em></span><i class="gb-bar"><i></i></i><small>${msg}${hint ? ` · ${hint}` : ''}</small></button>`;
+    const tv = goalVal(g, k), bv = goalBest(eid, k), base = Math.min(g.base || 0, tv * .999), done = tv > 0 && bv >= tv - .01;
+    const p = done ? 1 : Math.max(0, Math.min(1, (bv - base) / (tv - base)));
+    return `<button class="goalbar${done ? ' done' : ''}" ${attr} style="--p:${(p * 100).toFixed(1)}%"><span class="gb-top"><b>${lab ? `<i>${lab}</i>` : ''}Cel ${goalText(g, k)}</b>${done ? '<em>✓</em>' : ''}</span><i class="gb-bar"><i></i><span>${Math.floor(p * 100)}%</span></i></button>`;
   }
   // w treningu: pasek celu, a bez celu — mały przycisk do jego ustawienia
   const goalLine = (e, xi, lab) => exOf(e).kind === 'cardio' ? '' : goalHtml(e.eid, exOf(e).kind, e, `data-goalx="${xi}"`, lab) || `<button class="goalset" data-goalx="${xi}">${PLUS}<span>${lab ? `${lab} · ` : ''}Ustaw cel</span></button>`;
@@ -244,7 +233,7 @@
     const el = wkLayer.querySelector(`.goalbar[data-goalx="${xi}"]`), e = state.active?.ex[xi]; if (!el || !e) return;
     const t = document.createElement('div'); t.innerHTML = goalLine(e, xi, el.querySelector('.gb-top i')?.textContent || ''); const n = t.firstElementChild; if (!n) return;
     el.className = n.className; el.style.setProperty('--p', n.style.getPropertyValue('--p'));
-    el.querySelector('.gb-top').innerHTML = n.querySelector('.gb-top').innerHTML; el.querySelector('small').innerHTML = n.querySelector('small').innerHTML;
+    el.querySelector('.gb-top').innerHTML = n.querySelector('.gb-top').innerHTML; el.querySelector('.gb-bar span').textContent = n.querySelector('.gb-bar span').textContent;
   }
   // cel osiągnięty w tym treningu (a wcześniej jeszcze nie) → gratulacje raz na trening
   const goalHits = new Set();
@@ -277,7 +266,7 @@
     const read = () => { const a = num($('eg-1').value) || 0, c = k === 'wr' ? Math.round(num($('eg-2').value) || 0) : 0; return k === 'wr' ? { kg: a / uf(), r: c } : k === 'time' ? { s: Math.round(a) } : { r: Math.round(a) }; };
     const info = () => {
       const ng = read(), tv = goalVal(ng, k), cur = goalBest(eid, k);
-      $('eg-info').innerHTML = bs || cur ? `Najlepiej do tej pory: <b>${bs ? fmtSet(bs, k, true) : '—'}</b>${tv ? ` · to ${Math.min(100, Math.floor(cur / tv * 100))}% celu` : ''}` : 'Jeszcze nie robiłeś tego ćwiczenia.';
+      $('eg-info').innerHTML = bs || cur ? `Najlepiej do tej pory: <b>${bs ? fmtSet(bs, k, true) : '—'}</b>` : 'Jeszcze nie robiłeś tego ćwiczenia.';
     };
     overlay.querySelectorAll('[data-egs]').forEach(bt => bt.addEventListener('click', () => {
       const inp = $(bt.dataset.egs), st = bt.dataset.egs === 'eg-2' || k === 'bw' ? 1 : k === 'time' ? 5 : stW;
@@ -288,7 +277,7 @@
     $('eg-save').addEventListener('click', () => {
       const ng = read();
       if (k === 'wr' ? !(ng.kg > 0 && ng.r >= 1 && ng.r <= 30) : !(goalVal(ng, k) > 0)) { toast('Wpisz poprawny cel'); return; }
-      state.settings.goals = { ...(state.settings.goals || {}), [eid]: { ...ng, set: Date.now() } };
+      state.settings.goals = { ...(state.settings.goals || {}), [eid]: { ...ng, base: goalBest(eid, k), set: Date.now() } };
       save(); close(); render(); toast(`Cel: ${x.name} · ${goalText(ng, k)}`);
     });
     $('eg-del')?.addEventListener('click', () => { const gs = { ...(state.settings.goals || {}) }; delete gs[eid]; state.settings.goals = gs; save(); close(); render(); toast('Usunięto cel'); });
